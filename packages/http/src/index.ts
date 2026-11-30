@@ -14,7 +14,16 @@ import { REQUEST_ID_HEADER, requestContextMiddleware } from './request-context-m
 import type { RequestLoggerOptions } from './request-logger.js';
 import { requestLogger } from './request-logger.js';
 
+import type { DocsRouterOptions, JsonObject } from './openapi.js';
+import { createDocsRouter, jsonContent, toOpenApiSchema } from './openapi.js';
+
+import { parseOrThrow } from './validate.js';
+
 export {
+  createDocsRouter,
+  jsonContent,
+  toOpenApiSchema,
+  parseOrThrow,
   createApp,
   createErrorHandler,
   createHealthRouter,
@@ -27,6 +36,8 @@ export {
 };
 
 export type {
+  DocsRouterOptions,
+  JsonObject,
   CreateAppOptions,
   HealthCheck,
   HealthRouterOptions,

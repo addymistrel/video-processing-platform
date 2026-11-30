@@ -27,7 +27,14 @@ const RENDITIONS = ['1080p', '720p', '480p'] as const;
 const renditionSchema = z.enum(RENDITIONS);
 type Rendition = z.infer<typeof renditionSchema>;
 
+const USER_ROLES = ['user', 'admin'] as const;
+
+const userRoleSchema = z.enum(USER_ROLES);
+type UserRole = z.infer<typeof userRoleSchema>;
+
 export {
+  USER_ROLES,
+  userRoleSchema,
   JOB_STATUSES,
   JOB_TYPES,
   jobStatusSchema,
@@ -38,4 +45,4 @@ export {
   videoStatusSchema,
 };
 
-export type { JobStatus, JobType, Rendition, VideoStatus };
+export type { JobStatus, JobType, Rendition, UserRole, VideoStatus };

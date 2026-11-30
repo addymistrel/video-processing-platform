@@ -11,7 +11,13 @@ import { videoRenditions } from './renditions.js';
 import type { NewVideo, Video } from './videos.js';
 import { videos } from './videos.js';
 
+import type { NewRefreshToken, NewUser, RefreshToken, User } from './users.js';
+import { refreshTokens, userRoleEnum, users } from './users.js';
+
 export {
+  refreshTokens,
+  userRoleEnum,
+  users,
   jobStatusEnum,
   jobTypeEnum,
   processingJobs,
@@ -24,4 +30,15 @@ export {
   videoStatusEnum,
 };
 
-export type { NewProcessingJob, NewVideo, NewVideoRendition, ProcessingJob, Video, VideoRendition };
+export type {
+  NewProcessingJob,
+  NewRefreshToken,
+  NewUser,
+  NewVideo,
+  NewVideoRendition,
+  ProcessingJob,
+  RefreshToken,
+  User,
+  Video,
+  VideoRendition,
+};
