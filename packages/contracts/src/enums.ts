@@ -22,7 +22,7 @@ const JOB_TYPES = ['PROBE', 'THUMBNAIL', 'TRANSCODE', 'HLS'] as const;
 const jobTypeSchema = z.enum(JOB_TYPES);
 type JobType = z.infer<typeof jobTypeSchema>;
 
-const RENDITIONS = ['1080p', '720p', '480p', '360p'] as const;
+const RENDITIONS = ['1080p', '720p', '480p'] as const;
 
 const renditionSchema = z.enum(RENDITIONS);
 type Rendition = z.infer<typeof renditionSchema>;
