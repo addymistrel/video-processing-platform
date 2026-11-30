@@ -37,3 +37,13 @@ connection string in `.env` as `DATABASE_URL`, then:
     pnpm --filter @platform/db db:generate   # generate SQL after editing src/schema
     pnpm --filter @platform/db build
     pnpm --filter @platform/db db:migrate    # apply migrations to Neon
+
+## Shared infrastructure packages
+
+- `packages/storage`: S3 client for RustFS/MinIO with multipart upload, presigned URLs, streaming
+  file upload/download and object key helpers.
+- `packages/messaging`: RabbitMQ topology, job publisher, consumer with retries and a dead-letter
+  queue (`video.process`, `video.process.retry`, `video.process.dlq`), and dead-letter requeue.
+
+Integration tests run only when the infra is up. Set `RABBITMQ_TEST_URL` and
+`S3_TEST_ENDPOINT`/`S3_TEST_ACCESS_KEY`/`S3_TEST_SECRET_KEY` (use `localhost` ports) before `pnpm test`.
