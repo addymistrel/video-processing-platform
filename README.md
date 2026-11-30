@@ -47,3 +47,32 @@ connection string in `.env` as `DATABASE_URL`, then:
 
 Integration tests run only when the infra is up. Set `RABBITMQ_TEST_URL` and
 `S3_TEST_ENDPOINT`/`S3_TEST_ACCESS_KEY`/`S3_TEST_SECRET_KEY` (use `localhost` ports) before `pnpm test`.
+
+## Auth
+
+`services/auth-service` registers users, logs them in and issues RS256 JWT access tokens plus
+rotating refresh tokens. Other services verify tokens with `@platform/auth` using the public
+keys at `GET /.well-known/jwks.json` (internal network only). Roles are `user` and `admin`;
+set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to create the admin on start-up.
+
+| Method | Route                      | Purpose                                 |
+| ------ | -------------------------- | --------------------------------------- |
+| POST   | `/api/v1/users`            | Register                                |
+| GET    | `/api/v1/users/me`         | Current user                            |
+| POST   | `/api/v1/sessions`         | Log in (returns user and tokens)        |
+| DELETE | `/api/v1/sessions/current` | Log out (revokes the refresh token)     |
+| POST   | `/api/v1/tokens`           | Exchange a refresh token for a new pair |
+
+    pnpm --filter @platform/auth-service keys:generate   # prints AUTH_JWT_PRIVATE_KEY for .env
+    docker compose up -d --build auth-service
+
+## API docs (Swagger)
+
+Every service serves its OpenAPI document at `/openapi.json` and Swagger UI at `/docs`. The
+document is generated from the same zod schemas that validate requests, so it cannot drift.
+
+- Through nginx: http://localhost:8080/docs/auth/
+- Directly (local dev, `pnpm --filter @platform/auth-service dev`): http://localhost:3000/docs
+
+To try a protected endpoint: call `POST /api/v1/sessions`, copy `tokens.accessToken` from the
+response, click **Authorize** and paste it.
