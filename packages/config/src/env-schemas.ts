@@ -24,6 +24,8 @@ export const redisEnvSchema = z.object({
 export const rabbitEnvSchema = z.object({
   RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
   RABBITMQ_PREFETCH: z.coerce.number().int().min(1).default(1),
+  RABBITMQ_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(3),
+  RABBITMQ_RETRY_DELAY_MS: z.coerce.number().int().min(1000).default(15_000),
 });
 
 export const objectStorageEnvSchema = z.object({
