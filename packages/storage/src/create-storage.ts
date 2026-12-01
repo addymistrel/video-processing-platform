@@ -1,13 +1,14 @@
 import type { Readable } from 'node:stream';
 
-import type { CompletedPart, PartUrlOptions } from './multipart.js';
+import type { CompletedPart, PartUrlOptions, UploadPartOptions } from './multipart.js';
 import {
   abortMultipartUpload,
   completeMultipartUpload,
   createMultipartUpload,
   presignUploadPart,
+  uploadPart,
 } from './multipart.js';
-import type { ObjectInfo, PresignGetOptions } from './objects.js';
+import type { ObjectInfo, PresignGetOptions, PutObjectOptions } from './objects.js';
 import {
   deleteObject,
   deletePrefix,
@@ -17,6 +18,7 @@ import {
   listKeys,
   pingBucket,
   presignGetUrl,
+  putObject,
   uploadFile,
 } from './objects.js';
 import type { StorageBuckets, StorageConfig } from './storage-context.js';
@@ -30,6 +32,8 @@ interface Storage {
     contentType: string,
   ) => Promise<string>;
   readonly presignUploadPart: (options: PartUrlOptions) => Promise<string>;
+  readonly uploadPart: (options: UploadPartOptions) => Promise<string>;
+  readonly putObject: (options: PutObjectOptions) => Promise<void>;
   readonly completeMultipartUpload: (
     bucket: string,
     key: string,
@@ -62,6 +66,8 @@ function createStorage(config: StorageConfig): Storage {
     createMultipartUpload: (bucket, key, contentType) =>
       createMultipartUpload(context, bucket, key, contentType),
     presignUploadPart: (options) => presignUploadPart(context, options),
+    uploadPart: (options) => uploadPart(context, options),
+    putObject: (options) => putObject(context, options),
     completeMultipartUpload: (bucket, key, uploadId, parts) =>
       completeMultipartUpload(context, { bucket, key, uploadId, parts }),
     abortMultipartUpload: (bucket, key, uploadId) =>

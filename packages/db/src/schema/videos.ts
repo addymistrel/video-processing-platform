@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { bigint, index, integer, pgTable, real, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { videoStatusEnum } from './enums.js';
+import { users } from './users.js';
 
 const videos = pgTable(
   'videos',
@@ -9,6 +10,9 @@ const videos = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`gen_random_uuid()`),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     originalFilename: text('original_filename').notNull(),
     contentType: text('content_type').notNull(),
@@ -35,6 +39,7 @@ const videos = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
+    index('videos_owner_idx').on(table.ownerId),
     index('videos_status_idx').on(table.status),
     index('videos_created_at_idx').on(table.createdAt.desc(), table.id.desc()),
     index('videos_height_idx').on(table.height),

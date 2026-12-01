@@ -5,6 +5,7 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import type { Readable } from 'node:stream';
 
 import type { StorageContext } from './storage-context.js';
 
@@ -53,6 +54,34 @@ function presignUploadPart(context: StorageContext, options: PartUrlOptions): Pr
   });
 }
 
+interface UploadPartOptions {
+  readonly bucket: string;
+  readonly key: string;
+  readonly uploadId: string;
+  readonly partNumber: number;
+  readonly body: Readable;
+  readonly contentLength: number;
+}
+
+async function uploadPart(context: StorageContext, options: UploadPartOptions): Promise<string> {
+  const result = await context.client.send(
+    new UploadPartCommand({
+      Bucket: options.bucket,
+      Key: options.key,
+      UploadId: options.uploadId,
+      PartNumber: options.partNumber,
+      Body: options.body,
+      ContentLength: options.contentLength,
+    }),
+  );
+
+  if (!result.ETag) {
+    throw new Error('Object storage did not return an ETag for the part');
+  }
+
+  return result.ETag;
+}
+
 async function completeMultipartUpload(
   context: StorageContext,
   options: Omit<PartUrlOptions, 'partNumber' | 'expiresInSeconds'> & {
@@ -82,6 +111,12 @@ async function abortMultipartUpload(
   );
 }
 
-export { abortMultipartUpload, completeMultipartUpload, createMultipartUpload, presignUploadPart };
+export {
+  abortMultipartUpload,
+  completeMultipartUpload,
+  createMultipartUpload,
+  presignUploadPart,
+  uploadPart,
+};
 
-export type { CompletedPart, PartUrlOptions };
+export type { CompletedPart, PartUrlOptions, UploadPartOptions };
