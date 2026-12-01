@@ -4,7 +4,7 @@ import { storageConfigFromEnv } from './config-from-env.js';
 import type { Storage } from './create-storage.js';
 import { createStorage } from './create-storage.js';
 
-import type { CompletedPart, PartUrlOptions } from './multipart.js';
+import type { CompletedPart, PartUrlOptions, UploadPartOptions } from './multipart.js';
 
 import {
   hlsPrefix,
@@ -16,7 +16,7 @@ import {
   thumbnailObjectKey,
 } from './object-keys.js';
 
-import type { ObjectInfo, PresignGetOptions } from './objects.js';
+import type { ObjectInfo, PresignGetOptions, PutObjectOptions } from './objects.js';
 
 import type { StorageBuckets, StorageConfig } from './storage-context.js';
 
@@ -37,8 +37,10 @@ export type {
   ObjectInfo,
   PartUrlOptions,
   PresignGetOptions,
+  PutObjectOptions,
   Storage,
   StorageBuckets,
   StorageConfig,
   StorageEnv,
+  UploadPartOptions,
 };

@@ -11,6 +11,7 @@ import {
   ListObjectsV2Command,
   NoSuchKey,
   NotFound,
+  PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -99,6 +100,26 @@ async function uploadFile(
   await upload.done();
 }
 
+interface PutObjectOptions {
+  readonly bucket: string;
+  readonly key: string;
+  readonly body: Readable;
+  readonly contentLength: number;
+  readonly contentType: string;
+}
+
+async function putObject(context: StorageContext, options: PutObjectOptions): Promise<void> {
+  await context.client.send(
+    new PutObjectCommand({
+      Bucket: options.bucket,
+      Key: options.key,
+      Body: options.body,
+      ContentLength: options.contentLength,
+      ContentType: options.contentType,
+    }),
+  );
+}
+
 function presignGetUrl(context: StorageContext, options: PresignGetOptions): Promise<string> {
   const disposition = options.downloadFilename
     ? `attachment; filename="${encodeURIComponent(options.downloadFilename)}"`
@@ -177,7 +198,8 @@ export {
   listKeys,
   pingBucket,
   presignGetUrl,
+  putObject,
   uploadFile,
 };
 
-export type { ObjectInfo, PresignGetOptions };
+export type { ObjectInfo, PresignGetOptions, PutObjectOptions };

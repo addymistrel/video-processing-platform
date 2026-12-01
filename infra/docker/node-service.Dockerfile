@@ -17,6 +17,7 @@ FROM node:${NODE_VERSION}-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
+RUN mkdir -p /tmp/uploads && chown node:node /tmp/uploads
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main.js"]

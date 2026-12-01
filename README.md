@@ -34,7 +34,7 @@ Copy `.env.example` to `.env` and fill in the passwords first.
 Postgres runs on Neon and is accessed with Drizzle ORM (`packages/db`). Put the pooled Neon
 connection string in `.env` as `DATABASE_URL`, then:
 
-    pnpm --filter @platform/db db:generate   # generate SQL after editing src/schema
+    pnpm --filter @platform/db db:generate --name=add_video_owner   # name migrations by what they do
     pnpm --filter @platform/db build
     pnpm --filter @platform/db db:migrate    # apply migrations to Neon
 
@@ -65,6 +65,32 @@ set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to create the admin on start-up.
 
     pnpm --filter @platform/auth-service keys:generate   # prints AUTH_JWT_PRIVATE_KEY for .env
     docker compose up -d --build auth-service
+
+## Uploads
+
+`services/upload-service` accepts several videos in one request and moves them to object
+storage in the background:
+
+1. `POST /api/v1/uploads` (authenticated, `multipart/form-data`, field `files`) takes up to
+   `UPLOAD_MAX_FILES` videos (default 10), each at most `UPLOAD_MAX_BYTES` (default 10 GiB). The
+   files are streamed to a temp folder, a video record is created for each, and the request
+   returns `202` with status `UPLOADING`.
+2. An elastic worker pool moves each file to the originals bucket. Files up to
+   `UPLOAD_CHUNK_THRESHOLD_BYTES` (default 64 MiB) go up in one request; larger files are split
+   into `UPLOAD_PART_SIZE_BYTES` chunks (default 16 MiB) sent as an S3 multipart upload.
+3. Once stored, the service creates the processing jobs, publishes the first one (`PROBE`) to
+   RabbitMQ and sets the status to `QUEUED` (or `FAILED`). The temp file is deleted either way.
+
+The pool always runs `UPLOAD_WORKERS_MIN` workers (default 2). When all are busy and more chunks
+are waiting it adds workers up to `UPLOAD_WORKERS_MAX` (default 8); extra workers stop after
+`UPLOAD_WORKER_IDLE_MS` without work. The limit is shared by every upload in the service.
+
+| Method | Route                  | Purpose                              |
+| ------ | ---------------------- | ------------------------------------ |
+| POST   | `/api/v1/uploads`      | Upload one or more videos            |
+| GET    | `/api/v1/uploads/{id}` | Status of an upload (owner or admin) |
+
+Swagger UI with a multi-file picker: http://localhost:8080/docs/upload/
 
 ## API docs (Swagger)
 

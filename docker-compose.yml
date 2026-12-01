@@ -21,6 +21,7 @@ volumes:
   rabbitmq-data: {}
   redis-data: {}
   storage-data: {}
+  upload-tmp: {}
 
 services:
   nginx:
@@ -170,6 +171,65 @@ services:
       - ALL
     networks:
       - internal
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  upload-service:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/node-service.Dockerfile
+      args:
+        SERVICE: upload-service
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      S3_FORCE_PATH_STYLE: 'true'
+      RABBITMQ_URL: ${RABBITMQ_URL:?set RABBITMQ_URL in .env}
+      RABBITMQ_RETRY_DELAY_MS: ${RABBITMQ_RETRY_DELAY_MS:-15000}
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?set JWT_AUDIENCE in .env}
+      UPLOAD_MAX_FILES: ${UPLOAD_MAX_FILES:-10}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-10737418240}
+      UPLOAD_TEMP_DIR: /tmp/uploads
+      UPLOAD_CHUNK_THRESHOLD_BYTES: ${UPLOAD_CHUNK_THRESHOLD_BYTES:-67108864}
+      UPLOAD_PART_SIZE_BYTES: ${UPLOAD_PART_SIZE_BYTES:-16777216}
+      UPLOAD_WORKERS_MIN: ${UPLOAD_WORKERS_MIN:-2}
+      UPLOAD_WORKERS_MAX: ${UPLOAD_WORKERS_MAX:-8}
+      UPLOAD_WORKER_IDLE_MS: ${UPLOAD_WORKER_IDLE_MS:-30000}
+      SHUTDOWN_TIMEOUT_MS: 120000
+    volumes:
+      - upload-tmp:/tmp/uploads
+    stop_grace_period: 120s
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+      - data
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     healthcheck:
       test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
       interval: 10s

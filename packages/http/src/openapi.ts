@@ -7,6 +7,7 @@ type JsonObject = Record<string, unknown>;
 interface DocsRouterOptions {
   readonly spec: JsonObject;
   readonly title?: string;
+  readonly swaggerOptions?: JsonObject;
 }
 
 function stripRedundantPatterns(node: unknown): unknown {
@@ -52,7 +53,7 @@ function createDocsRouter(options: DocsRouterOptions): Router {
     swaggerUi.serve,
     swaggerUi.setup(options.spec, {
       customSiteTitle: options.title ?? 'API docs',
-      swaggerOptions: { persistAuthorization: true },
+      swaggerOptions: { persistAuthorization: true, ...options.swaggerOptions },
     }),
   );
 
