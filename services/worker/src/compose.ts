@@ -13,8 +13,12 @@ import { DrizzleJobRepository } from './pipeline/job-repository.js';
 import { JobRunner } from './pipeline/job-runner.js';
 import type { StepHandler } from './pipeline/step.js';
 import { createStepPublisher } from './pipeline/step-publisher.js';
+import { DrizzleRenditionRepository } from './pipeline/rendition-repository.js';
+import type { RenditionRepository } from './pipeline/rendition-repository.js';
+import { createHlsStep } from './pipeline/steps/hls-step.js';
 import { createProbeStep } from './pipeline/steps/probe-step.js';
 import { createThumbnailStep } from './pipeline/steps/thumbnail-step.js';
+import { createTranscodeStep } from './pipeline/steps/transcode-step.js';
 import type { VideoRepository } from './pipeline/video-repository.js';
 import { DrizzleVideoRepository } from './pipeline/video-repository.js';
 
@@ -28,6 +32,7 @@ interface HandlerDependencies {
   readonly tools: MediaTools;
   readonly storage: Storage;
   readonly videos: VideoRepository;
+  readonly renditions: RenditionRepository;
   readonly config: WorkerConfig;
 }
 
@@ -48,6 +53,9 @@ function createTools(config: WorkerConfig): MediaTools {
     ffprobePath: config.FFPROBE_PATH,
     probeTimeoutMs: config.WORKER_PROBE_TIMEOUT_MS,
     thumbnailTimeoutMs: config.WORKER_THUMBNAIL_TIMEOUT_MS,
+    transcodeTimeoutMs: config.WORKER_TRANSCODE_TIMEOUT_MS,
+    segmentTimeoutMs: config.WORKER_HLS_TIMEOUT_MS,
+    x264Preset: config.WORKER_X264_PRESET,
   });
 }
 
@@ -55,6 +63,11 @@ function createHandlers(deps: HandlerDependencies): Map<JobType, StepHandler> {
   return new Map<JobType, StepHandler>([
     ['PROBE', createProbeStep(deps)],
     ['THUMBNAIL', createThumbnailStep({ ...deps, width: deps.config.WORKER_THUMBNAIL_WIDTH })],
+    ['TRANSCODE', createTranscodeStep(deps)],
+    [
+      'HLS',
+      createHlsStep({ ...deps, sourceUrlTtlSeconds: deps.config.WORKER_SOURCE_URL_TTL_SECONDS }),
+    ],
   ]);
 }
 
@@ -66,7 +79,14 @@ async function createServices(
   const storage = createStorage(storageConfigFromEnv(config));
   const rabbit = await connectBroker(config, logger);
   const videos = new DrizzleVideoRepository(db);
-  const handlers = createHandlers({ tools: createTools(config), storage, videos, config });
+  const renditions = new DrizzleRenditionRepository(db);
+  const handlers = createHandlers({
+    tools: createTools(config),
+    storage,
+    videos,
+    renditions,
+    config,
+  });
   const runner = new JobRunner({
     jobs: new DrizzleJobRepository(db),
     videos,

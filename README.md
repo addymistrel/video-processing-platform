@@ -100,11 +100,32 @@ Swagger UI with a multi-file picker: http://localhost:8080/docs/upload/
 | ----------- | -------------------------------------------------------------------------- |
 | `PROBE`     | FFprobe reads duration, resolution, codecs and bitrate into the video row  |
 | `THUMBNAIL` | FFmpeg grabs a frame 10% in (max 10 s), scales it and stores it in storage |
-| `TRANSCODE` | 1080p/720p/480p renditions (next branch)                                   |
-| `HLS`       | HLS playlists and segments (next branch)                                   |
+| `TRANSCODE` | One FFmpeg pass encodes H.264/AAC MP4s for 1080p, 720p and 480p            |
+| `HLS`       | Cuts each MP4 into 6 s segments (no re-encode) and writes `master.m3u8`    |
 
 When a step succeeds the worker publishes the next one; after the last step the video is `READY`.
-FFmpeg reads the original through a presigned URL, so files are never downloaded in full.
+FFmpeg reads its inputs through presigned URLs, so files are never downloaded in full.
+
+**Renditions:** only sizes at or below the source height are made (no upscaling; a source under
+480p gets one rendition at its own size). Aspect ratio is kept, keyframes are forced every 2 s so
+segments cut cleanly, and the x264 preset is `WORKER_X264_PRESET` (default `veryfast`).
+
+| Rendition | Video bitrate | Audio    |
+| --------- | ------------- | -------- |
+| 1080p     | 5000 kbps     | 128 kbps |
+| 720p      | 2800 kbps     | 128 kbps |
+| 480p      | 1400 kbps     | 128 kbps |
+
+Outputs in the `processed` bucket:
+
+    <videoId>/renditions/<rendition>.mp4          # MP4 per rendition
+    <videoId>/hls/master.m3u8                     # adaptive playlist
+    <videoId>/hls/<rendition>/index.m3u8          # VOD playlist per rendition
+    <videoId>/hls/<rendition>/segment-0000.ts     # 6 s segments
+
+**Playback:** nginx serves the HLS files at `http://localhost:8080/streams/<videoId>/master.m3u8`
+(open it in VLC, Safari or any hls.js player). Only `*/hls/*` in `processed` is readable without
+credentials; originals and rendition MP4s stay private.
 
 - **Status:** the video goes `QUEUED` → `PROCESSING` → `READY`; each job goes `PENDING` →
   `RUNNING` → `SUCCEEDED` with `progress` 0–100 in `processing_jobs`.

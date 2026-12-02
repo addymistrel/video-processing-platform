@@ -1,5 +1,7 @@
 import { NonRetryableJobError } from '@platform/messaging';
 
+import type { RenditionOutput } from './ffmpeg-args.js';
+import { parseProgressSeconds, segmentArgs, transcodeArgs } from './ffmpeg-args.js';
 import type { MediaInfo } from './probe-output.js';
 import { parseProbeOutput } from './probe-output.js';
 import { ProcessError, runProcess } from './run-process.js';
@@ -16,9 +18,23 @@ interface CaptureFrameOptions {
   readonly outputPath: string;
 }
 
+interface TranscodeOptions {
+  readonly source: string;
+  readonly outputs: readonly RenditionOutput[];
+  readonly durationSeconds: number | null;
+  readonly onProgress: (percent: number) => void;
+}
+
+interface SegmentOptions {
+  readonly source: string;
+  readonly outputDir: string;
+}
+
 interface MediaTools {
   readonly probe: (source: string) => Promise<MediaInfo>;
   readonly captureFrame: (options: CaptureFrameOptions) => Promise<void>;
+  readonly transcode: (options: TranscodeOptions) => Promise<void>;
+  readonly segment: (options: SegmentOptions) => Promise<void>;
 }
 
 interface FfmpegToolsOptions {
@@ -26,6 +42,21 @@ interface FfmpegToolsOptions {
   readonly ffprobePath: string;
   readonly probeTimeoutMs: number;
   readonly thumbnailTimeoutMs: number;
+  readonly transcodeTimeoutMs: number;
+  readonly segmentTimeoutMs: number;
+  readonly x264Preset: string;
+}
+
+function progressListener(options: TranscodeOptions): (line: string) => void {
+  const { durationSeconds } = options;
+
+  return (line) => {
+    const seconds = parseProgressSeconds(line);
+
+    if (seconds !== null && durationSeconds) {
+      options.onProgress(Math.min((seconds / durationSeconds) * 100, 100));
+    }
+  };
 }
 
 function thumbnailOffset(durationSeconds: number | null): number {
@@ -57,6 +88,22 @@ function captureFrameArgs(options: CaptureFrameOptions): string[] {
   ];
 }
 
+async function runFfmpeg(
+  options: FfmpegToolsOptions,
+  args: string[],
+  timeoutMs: number,
+  source: string,
+  onStdoutLine?: (line: string) => void,
+): Promise<void> {
+  await runProcess({
+    command: options.ffmpegPath,
+    args,
+    timeoutMs,
+    redact: [source],
+    onStdoutLine,
+  });
+}
+
 function createFfmpegTools(options: FfmpegToolsOptions): MediaTools {
   return {
     probe: async (source) => {
@@ -69,17 +116,27 @@ function createFfmpegTools(options: FfmpegToolsOptions): MediaTools {
 
       return parseProbeOutput(stdout);
     },
-    captureFrame: async (frame) => {
-      await runProcess({
-        command: options.ffmpegPath,
-        args: captureFrameArgs(frame),
-        timeoutMs: options.thumbnailTimeoutMs,
-        redact: [frame.source],
-      });
-    },
+    captureFrame: (frame) =>
+      runFfmpeg(options, captureFrameArgs(frame), options.thumbnailTimeoutMs, frame.source),
+    transcode: (transcode) =>
+      runFfmpeg(
+        options,
+        transcodeArgs({ ...transcode, preset: options.x264Preset }),
+        options.transcodeTimeoutMs,
+        transcode.source,
+        progressListener(transcode),
+      ),
+    segment: ({ source, outputDir }) =>
+      runFfmpeg(options, segmentArgs(source, outputDir), options.segmentTimeoutMs, source),
   };
 }
 
 export { captureFrameArgs, createFfmpegTools, probeArgs, thumbnailOffset };
 
-export type { CaptureFrameOptions, FfmpegToolsOptions, MediaTools };
+export type {
+  CaptureFrameOptions,
+  FfmpegToolsOptions,
+  MediaTools,
+  SegmentOptions,
+  TranscodeOptions,
+};

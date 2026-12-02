@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import type { Readable } from 'node:stream';
 
 const STDERR_TAIL_CHARS = 2000;
 
@@ -7,6 +8,7 @@ interface RunProcessOptions {
   readonly args: readonly string[];
   readonly timeoutMs: number;
   readonly redact?: readonly string[];
+  readonly onStdoutLine?: (line: string) => void;
 }
 
 interface ProcessResult {
@@ -43,10 +45,29 @@ function describeExit(
   return lastLine ? `${reason}: ${lastLine}` : reason;
 }
 
+function collectStdout(stream: Readable, onLine?: (line: string) => void): () => string {
+  let collected = '';
+  let pending = '';
+
+  stream.setEncoding('utf8').on('data', (chunk: string) => {
+    if (!onLine) {
+      collected += chunk;
+      return;
+    }
+
+    const lines = (pending + chunk).split('\n');
+
+    pending = lines.pop() ?? '';
+    lines.forEach((line) => onLine(line.trim()));
+  });
+
+  return () => collected;
+}
+
 function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(options.command, options.args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
+    const stdout = collectStdout(child.stdout, options.onStdoutLine);
     let stderr = '';
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -54,7 +75,6 @@ function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       child.kill('SIGKILL');
     }, options.timeoutMs);
 
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr = tail(stderr + chunk)));
     child.on('error', (error) => {
       clearTimeout(timer);
@@ -64,7 +84,7 @@ function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       clearTimeout(timer);
 
       if (code === 0 && !timedOut) {
-        resolve({ stdout });
+        resolve({ stdout: stdout() });
         return;
       }
 

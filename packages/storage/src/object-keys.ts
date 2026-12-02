@@ -33,6 +33,10 @@ function renditionPrefix(videoId: string, rendition: Rendition): string {
   return `${hlsPrefix(videoId)}/${rendition}`;
 }
 
+function renditionFileKey(videoId: string, rendition: Rendition): string {
+  return `${videoId}/renditions/${rendition}.mp4`;
+}
+
 function renditionPlaylistKey(videoId: string, rendition: Rendition): string {
   return `${renditionPrefix(videoId, rendition)}/index.m3u8`;
 }
@@ -41,6 +45,7 @@ export {
   hlsPrefix,
   masterPlaylistKey,
   originalObjectKey,
+  renditionFileKey,
   renditionPlaylistKey,
   renditionPrefix,
   sanitizeFilename,
