@@ -22,6 +22,7 @@ volumes:
   redis-data: {}
   storage-data: {}
   upload-tmp: {}
+  worker-tmp: {}
 
 services:
   nginx:
@@ -241,3 +242,56 @@ services:
         limits:
           cpus: '0.5'
           memory: 256M
+
+  worker:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/node-service.Dockerfile
+      args:
+        SERVICE: worker
+        SYSTEM_PACKAGES: ffmpeg
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${WORKER_DATABASE_POOL_MAX:-3}
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: http://storage:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      S3_FORCE_PATH_STYLE: 'true'
+      RABBITMQ_URL: ${RABBITMQ_URL:?set RABBITMQ_URL in .env}
+      RABBITMQ_PREFETCH: ${RABBITMQ_PREFETCH:-1}
+      RABBITMQ_MAX_ATTEMPTS: ${RABBITMQ_MAX_ATTEMPTS:-3}
+      RABBITMQ_RETRY_DELAY_MS: ${RABBITMQ_RETRY_DELAY_MS:-15000}
+      WORKER_TEMP_DIR: /tmp/work
+      WORKER_THUMBNAIL_WIDTH: ${WORKER_THUMBNAIL_WIDTH:-640}
+      SHUTDOWN_TIMEOUT_MS: 600000
+    volumes:
+      - worker-tmp:/tmp/work
+    stop_grace_period: 600s
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+      - data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G

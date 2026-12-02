@@ -92,6 +92,33 @@ are waiting it adds workers up to `UPLOAD_WORKERS_MAX` (default 8); extra worker
 
 Swagger UI with a multi-file picker: http://localhost:8080/docs/upload/
 
+## Processing worker
+
+`services/worker` consumes `video.process` and runs one pipeline step per message, in order:
+
+| Step        | What it does                                                               |
+| ----------- | -------------------------------------------------------------------------- |
+| `PROBE`     | FFprobe reads duration, resolution, codecs and bitrate into the video row  |
+| `THUMBNAIL` | FFmpeg grabs a frame 10% in (max 10 s), scales it and stores it in storage |
+| `TRANSCODE` | 1080p/720p/480p renditions (next branch)                                   |
+| `HLS`       | HLS playlists and segments (next branch)                                   |
+
+When a step succeeds the worker publishes the next one; after the last step the video is `READY`.
+FFmpeg reads the original through a presigned URL, so files are never downloaded in full.
+
+- **Status:** the video goes `QUEUED` → `PROCESSING` → `READY`; each job goes `PENDING` →
+  `RUNNING` → `SUCCEEDED` with `progress` 0–100 in `processing_jobs`.
+- **Retries:** a failed step is retried `RABBITMQ_MAX_ATTEMPTS` times (default 3) after
+  `RABBITMQ_RETRY_DELAY_MS`; the job is `FAILED` while it waits. Unreadable files and missing
+  originals skip the retries. When retries run out the message goes to `video.process.dlq`, the
+  job is `DEAD` and the video `FAILED`.
+- **Idempotent:** a redelivered message for a step that already succeeded is skipped, and steps
+  overwrite the same output keys, so repeating one is safe.
+- **Scaling:** each container handles `RABBITMQ_PREFETCH` jobs at once (default 1); add containers
+  for more throughput:
+
+      docker compose up -d --build --scale worker=4 worker
+
 ## API docs (Swagger)
 
 Every service serves its OpenAPI document at `/openapi.json` and Swagger UI at `/docs`. The
