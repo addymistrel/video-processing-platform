@@ -4,6 +4,7 @@ import {
   hlsPrefix,
   masterPlaylistKey,
   originalObjectKey,
+  renditionFileKey,
   renditionPlaylistKey,
   sanitizeFilename,
   thumbnailObjectKey,
@@ -30,6 +31,7 @@ describe('object keys', () => {
     expect(originalObjectKey(VIDEO_ID, 'demo.mp4')).toBe(`${VIDEO_ID}/demo.mp4`);
     expect(thumbnailObjectKey(VIDEO_ID)).toBe(`${VIDEO_ID}/thumbnail.jpg`);
     expect(hlsPrefix(VIDEO_ID)).toBe(`${VIDEO_ID}/hls`);
+    expect(renditionFileKey(VIDEO_ID, '480p')).toBe(`${VIDEO_ID}/renditions/480p.mp4`);
   });
 
   it('lays out the HLS playlists per rendition', () => {

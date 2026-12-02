@@ -9,6 +9,7 @@ interface VideoRepository {
   readonly markProcessing: (id: string) => Promise<void>;
   readonly saveMediaInfo: (id: string, info: MediaInfo) => Promise<void>;
   readonly saveThumbnail: (id: string, thumbnailKey: string) => Promise<void>;
+  readonly saveMasterPlaylist: (id: string, masterPlaylistKey: string) => Promise<void>;
   readonly markReady: (id: string) => Promise<void>;
   readonly markFailed: (id: string) => Promise<void>;
 }
@@ -39,6 +40,10 @@ class DrizzleVideoRepository implements VideoRepository {
 
   public async saveThumbnail(id: string, thumbnailKey: string): Promise<void> {
     await this.db.update(videos).set({ thumbnailKey }).where(eq(videos.id, id));
+  }
+
+  public async saveMasterPlaylist(id: string, masterPlaylistKey: string): Promise<void> {
+    await this.db.update(videos).set({ masterPlaylistKey }).where(eq(videos.id, id));
   }
 
   public async markReady(id: string): Promise<void> {

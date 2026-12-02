@@ -52,19 +52,27 @@ describe('JobRunner', () => {
     expect(workDirs()).toEqual([]);
   });
 
-  it('uploads the thumbnail and marks the video READY after the last step', async () => {
+  it('uploads the thumbnail and queues the transcode job', async () => {
     const { runner, jobs, videos, uploads, published, video, seeded } = setup();
 
     await runner.handle(jobMessage(seeded.THUMBNAIL, video));
 
-    expect(uploads).toEqual([`thumbnails/${video.id}/thumbnail.jpg:true`]);
-    expect(videos.rows.get(video.id)).toMatchObject({
-      status: 'READY',
-      thumbnailKey: `${video.id}/thumbnail.jpg`,
-    });
+    expect(uploads.get(`thumbnails/${video.id}/thumbnail.jpg`)).toBe('image/jpeg:jpeg');
+    expect(videos.rows.get(video.id)?.thumbnailKey).toBe(`${video.id}/thumbnail.jpg`);
     expect(jobs.rows.get(seeded.THUMBNAIL.id)?.status).toBe('SUCCEEDED');
     expect(jobs.progress).toContain(50);
-    expect(published).toEqual([]);
+    expect(published.map((step) => step.jobType)).toEqual(['TRANSCODE']);
+  });
+
+  it('marks the video READY after the last registered step', async () => {
+    const context = createRunnerContext(['PROBE', 'THUMBNAIL']);
+    const video = context.videos.add();
+    const seeded = context.jobs.seed(video.id);
+
+    await context.runner.handle(jobMessage(seeded.THUMBNAIL, video));
+
+    expect(context.videos.rows.get(video.id)?.status).toBe('READY');
+    expect(context.published).toEqual([]);
   });
 
   it('skips a job that already succeeded (redelivered message)', async () => {
@@ -88,10 +96,12 @@ describe('JobRunner', () => {
     expect(workDirs()).toEqual([]);
   });
 
-  it('rejects job types that have no handler yet as non-retryable', async () => {
-    const { runner, video, seeded } = setup();
+  it('rejects job types that have no handler as non-retryable', async () => {
+    const context = createRunnerContext(['PROBE']);
+    const video = context.videos.add();
+    const seeded = context.jobs.seed(video.id);
 
-    await expect(runner.handle(jobMessage(seeded.TRANSCODE, video))).rejects.toBeInstanceOf(
+    await expect(context.runner.handle(jobMessage(seeded.TRANSCODE, video))).rejects.toBeInstanceOf(
       NonRetryableJobError,
     );
   });
