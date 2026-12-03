@@ -24,22 +24,32 @@ for bucket in $S3_BUCKETS; do
   fi
 done
 
-if [ -n "${S3_STREAM_BUCKET:-}" ]; then
+allow_public_read() {
+  bucket=$1
+  pattern=$2
   policy=$(cat <<POLICY
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "PublicHlsRead",
+      "Sid": "PublicRead",
       "Effect": "Allow",
       "Principal": { "AWS": ["*"] },
       "Action": ["s3:GetObject"],
-      "Resource": ["arn:aws:s3:::${S3_STREAM_BUCKET}/*/hls/*"]
+      "Resource": ["arn:aws:s3:::${bucket}/${pattern}"]
     }
   ]
 }
 POLICY
 )
-  aws_s3 s3api put-bucket-policy --bucket "$S3_STREAM_BUCKET" --policy "$policy"
-  echo "hls read policy set: $S3_STREAM_BUCKET"
+  aws_s3 s3api put-bucket-policy --bucket "$bucket" --policy "$policy"
+  echo "public read policy set: $bucket/$pattern"
+}
+
+if [ -n "${S3_STREAM_BUCKET:-}" ]; then
+  allow_public_read "$S3_STREAM_BUCKET" '*/hls/*'
+fi
+
+if [ -n "${S3_THUMBNAIL_BUCKET:-}" ]; then
+  allow_public_read "$S3_THUMBNAIL_BUCKET" '*/thumbnail.jpg'
 fi

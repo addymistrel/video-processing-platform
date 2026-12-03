@@ -140,6 +140,39 @@ credentials; originals and rendition MP4s stay private.
 
       docker compose up -d --build --scale worker=4 worker
 
+## Videos
+
+`services/video-service` serves the gallery, video details, downloads, deletion and admin totals.
+Users see only their own videos; admins see all of them.
+
+| Method | Route                           | Purpose                                                                            |
+| ------ | ------------------------------- | ---------------------------------------------------------------------------------- |
+| GET    | `/api/v1/videos`                | Gallery: search, filters, sorting and pages                                        |
+| GET    | `/api/v1/videos/{id}`           | Metadata, renditions and progress of every job                                     |
+| PATCH  | `/api/v1/videos/{id}`           | Rename (`{ "title": "..." }`)                                                      |
+| DELETE | `/api/v1/videos/{id}`           | Delete the record and every file (`409` while busy)                                |
+| POST   | `/api/v1/videos/{id}/views`     | Count a view of a ready video                                                      |
+| POST   | `/api/v1/videos/{id}/downloads` | Signed link to the original or a rendition (`{ "rendition": "720p" }`)             |
+| GET    | `/api/v1/video-stats`           | Admin totals: counts by status, storage, views, downloads, average processing time |
+
+**Gallery query:** `q` (title search), `status`, `minHeight`/`maxHeight` (for example
+`minHeight=720` for 720p and up), `minDuration`/`maxDuration` (seconds), `createdFrom`/`createdTo`
+(ISO dates), `sort` (`createdAt`, `title`, `durationSeconds`, `sizeBytes`, `viewCount`), `order`
+(`asc`/`desc`), `page` and `limit` (max 100). Admins can add `ownerId`.
+
+**Files through nginx:**
+
+- Thumbnails: `/thumbnails/<videoId>.jpg` (public, cached 5 minutes).
+- Streams: `/streams/<videoId>/master.m3u8` (see Processing worker).
+- Downloads: the signed link points at nginx (`PUBLIC_BASE_URL`, default
+  `http://localhost:8080`) and works for `VIDEO_DOWNLOAD_URL_TTL_SECONDS` (default 900). Links
+  without a valid signature return `404`.
+
+A video can be deleted once it is `QUEUED`, `READY` or `FAILED`; files are removed from every
+bucket first, then the record (jobs and renditions go with it).
+
+Swagger UI: http://localhost:8080/docs/video/
+
 ## API docs (Swagger)
 
 Every service serves its OpenAPI document at `/openapi.json` and Swagger UI at `/docs`. The
