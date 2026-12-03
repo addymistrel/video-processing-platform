@@ -143,6 +143,7 @@ services:
       S3_ENDPOINT: http://storage:9000
       S3_BUCKETS: ${S3_BUCKETS:-originals processed thumbnails}
       S3_STREAM_BUCKET: ${S3_BUCKET_PROCESSED:-processed}
+      S3_THUMBNAIL_BUCKET: ${S3_BUCKET_THUMBNAILS:-thumbnails}
     volumes:
       - ./infra/storage/create-buckets.sh:/init/create-buckets.sh:ro
     depends_on:
@@ -233,6 +234,52 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  video-service:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/node-service.Dockerfile
+      args:
+        SERVICE: video-service
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      S3_FORCE_PATH_STYLE: 'true'
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?set JWT_AUDIENCE in .env}
+      VIDEO_DOWNLOAD_URL_TTL_SECONDS: ${VIDEO_DOWNLOAD_URL_TTL_SECONDS:-900}
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+      - data
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      storage:
+        condition: service_started
     healthcheck:
       test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
       interval: 10s

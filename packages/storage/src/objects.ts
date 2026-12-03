@@ -120,9 +120,15 @@ async function putObject(context: StorageContext, options: PutObjectOptions): Pr
   );
 }
 
+function attachmentDisposition(filename: string): string {
+  const fallback = filename.replace(/[^\x20-\x7e]|["\\]/g, '_');
+
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
 function presignGetUrl(context: StorageContext, options: PresignGetOptions): Promise<string> {
   const disposition = options.downloadFilename
-    ? `attachment; filename="${encodeURIComponent(options.downloadFilename)}"`
+    ? attachmentDisposition(options.downloadFilename)
     : undefined;
 
   return getSignedUrl(
