@@ -173,6 +173,28 @@ bucket first, then the record (jobs and renditions go with it).
 
 Swagger UI: http://localhost:8080/docs/video/
 
+## Jobs
+
+`services/job-service` shows processing jobs and retries the ones that died.
+
+| Method | Route                       | Who            | Purpose                                            |
+| ------ | --------------------------- | -------------- | -------------------------------------------------- |
+| GET    | `/api/v1/jobs`              | admin          | List jobs; filter by `status`, `type`, `videoId`   |
+| GET    | `/api/v1/jobs/{id}`         | owner or admin | One job with progress, attempts and last error     |
+| POST   | `/api/v1/jobs/{id}/retries` | owner or admin | Retry a `DEAD` job                                 |
+| GET    | `/api/v1/job-stats`         | admin          | Jobs by status, average time per step, queue depth |
+
+**Retry:** only `DEAD` jobs can be retried (`FAILED` ones are already waiting in the retry queue).
+The job is set back to `PENDING` and the video to `QUEUED`, then its message is moved from
+`video.process.dlq` back to `video.process`. If the dead letter is gone, a new message is
+published instead. The worker continues the pipeline from that step, so earlier steps are not
+repeated. If queueing fails the job goes back to `DEAD`.
+
+**Queue stats** come straight from RabbitMQ: messages waiting, waiting to retry, dead-lettered, and
+the number of connected workers.
+
+Swagger UI: http://localhost:8080/docs/job/
+
 ## API docs (Swagger)
 
 Every service serves its OpenAPI document at `/openapi.json` and Swagger UI at `/docs`. The
