@@ -195,6 +195,32 @@ the number of connected workers.
 
 Swagger UI: http://localhost:8080/docs/job/
 
+## Frontend
+
+`apps/frontend` is a React 19 + TypeScript + Tailwind CSS 4 app built with Vite. It is served
+by nginx at http://localhost:8080 (`docker compose up -d --build frontend`).
+
+- **Accounts:** register, log in and log out. The access token is kept in memory and refreshed
+  automatically; the refresh token is kept in local storage so a reload stays signed in.
+- **HTTP:** all calls go through one axios client (`src/api/http-client.ts`) that adds the token,
+  retries once after a refresh, and turns error bodies into `ApiError`. A new GET for the same
+  resource aborts the one still in flight (so fast filter changes never show stale results);
+  writes are never aborted automatically. A refresh that fails because the server is down keeps
+  the session instead of logging you out.
+- **Upload:** drag and drop (or pick) several videos. Up to 3 upload at once with a progress bar
+  each; non-video files are rejected before upload. Each row then follows processing until the
+  video is ready.
+- **Library:** thumbnails, title search, filters for status, resolution, length and upload date,
+  sorting and pages. Filters live in the URL, so a filtered view can be bookmarked. The list
+  refreshes itself while videos are processing.
+- **Video page:** adaptive HLS player (hls.js, native HLS on Safari) with a quality picker,
+  metadata and renditions, progress of each processing step with **Retry** for dead steps,
+  rename, download of the original or any rendition, and delete.
+
+Local development with hot reload (the API calls go through the running nginx gateway):
+
+    pnpm --filter @platform/frontend dev    # http://localhost:5173
+
 ## API docs (Swagger)
 
 Every service serves its OpenAPI document at `/openapi.json` and Swagger UI at `/docs`. The
