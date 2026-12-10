@@ -6,22 +6,67 @@ Scalable video upload, transcoding and HLS streaming platform built as microserv
 
 React, Node.js, TypeScript, RabbitMQ, Neon Postgres, Redis, MinIO, FFmpeg, Docker Compose.
 
-## Setup
+## Quick start
+
+Needs Docker, Node.js 26, pnpm 12 and a Neon Postgres database.
 
     pnpm install
-    pnpm dev
+    cp .env.example .env                                     # fill in passwords and DATABASE_URL
+    pnpm --filter @platform/auth-service keys:generate       # paste the key into .env
+    pnpm --filter @platform/db build && pnpm --filter @platform/db db:migrate
+    docker compose up -d --build --scale worker=4
+
+Open http://localhost:8080, register, and upload a video. Log in with `ADMIN_EMAIL` /
+`ADMIN_PASSWORD` to see the admin dashboard at http://localhost:8080/admin.
+
+## Architecture
+
+![Architecture](docs/diagrams/video-platform-architecture.png)
+
+nginx on port 8080 is the only public entry point. It serves the React app, routes `/api/v1/*` to
+the services, and serves thumbnails, HLS streams and signed downloads straight from object
+storage.
+
+| Service          | Owns                                                     | Docs               |
+| ---------------- | -------------------------------------------------------- | ------------------ |
+| `auth-service`   | users, sessions, JWT access and refresh tokens, JWKS     | `/docs/auth/`      |
+| `upload-service` | multi-file uploads to storage, job creation, publishing  | `/docs/upload/`    |
+| `video-service`  | library, details, rename, delete, downloads, stats       | `/docs/video/`     |
+| `job-service`    | job list, dead job retry, job and queue stats            | `/docs/job/`       |
+| `worker`         | FFprobe, thumbnail, transcode, HLS (scale with replicas) | none (no HTTP API) |
+| `frontend`       | React app (static files)                                 | none               |
+
+A video moves through these steps:
+
+1. The browser uploads the files to `upload-service`, which streams them to the `originals` bucket
+   and publishes a `PROBE` job to RabbitMQ.
+2. A worker takes the job, runs it, saves progress in Postgres, and publishes the next step
+   (`THUMBNAIL` → `TRANSCODE` → `HLS`).
+3. Failed steps wait in a retry queue; after the last attempt they go to the dead-letter queue and
+   can be retried from the dashboard.
+4. The browser polls `video-service` for progress and plays `master.m3u8` through nginx with hls.js.
+
+Design decisions are recorded in [`docs/adr`](docs/adr) and operating steps in
+[`docs/runbooks`](docs/runbooks).
+
+## Local development
+
+    pnpm dev        # every service and the frontend with hot reload
+    pnpm build      # build all packages
+    pnpm lint       # eslint (max 300 lines per file, 30 per function, complexity 10)
+    pnpm test       # unit and API tests (vitest)
 
 ## Structure
 
 - `services/` backend microservices
 - `packages/` shared libraries
 - `apps/frontend/` React app
-- `infra/` Docker, Nginx and Kubernetes files
-- `docs/` diagrams and guidelines
+- `infra/` Dockerfiles and nginx, RabbitMQ, Redis and storage config
+- `docs/` architecture diagram, ADRs and runbooks
 
 ## Running the infrastructure
 
-    pnpm infra:up       # start rabbitmq, redis, storage and nginx
+    pnpm infra:up       # start every container
     pnpm infra:ps       # show container health
     pnpm infra:logs     # follow logs
     pnpm infra:down     # stop containers, keep data
@@ -216,6 +261,11 @@ by nginx at http://localhost:8080 (`docker compose up -d --build frontend`).
 - **Video page:** adaptive HLS player (hls.js, native HLS on Safari) with a quality picker,
   metadata and renditions, progress of each processing step with **Retry** for dead steps,
   rename, download of the original or any rendition, and delete.
+- **Admin dashboard** (`/admin`, admins only): totals for videos, storage, length, views,
+  downloads and average processing time; videos by status (each links to the filtered library);
+  running, queued, retrying and dead jobs with RabbitMQ queue depth and connected workers; average
+  time per step; and a job table filtered by status and step with **Retry** for dead jobs.
+  Refreshes every 10 s.
 
 Local development with hot reload (the API calls go through the running nginx gateway):
 
