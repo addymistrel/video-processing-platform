@@ -1,0 +1,414 @@
+name: video-platform
+
+x-defaults: &defaults
+  restart: unless-stopped
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '3'
+
+networks:
+  edge: {}
+  internal: {}
+  data:
+    internal: true
+
+volumes:
+  rabbitmq-data: {}
+  redis-data: {}
+  storage-data: {}
+  upload-tmp: {}
+  worker-tmp: {}
+
+services:
+  nginx:
+    <<: *defaults
+    image: nginxinc/nginx-unprivileged:stable-alpine
+    ports:
+      - '${NGINX_PORT:-8080}:8080'
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./infra/nginx/snippets:/etc/nginx/snippets:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+    cap_drop:
+      - ALL
+    networks:
+      - edge
+      - internal
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8080/nginx-health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
+
+  rabbitmq:
+    <<: *defaults
+    image: rabbitmq:4-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-video}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/10-platform.conf:ro
+    networks:
+      - data
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.5'
+          memory: 1G
+
+  redis:
+    <<: *defaults
+    image: redis:8-alpine
+    user: redis
+    command:
+      - sh
+      - -c
+      - exec redis-server /usr/local/etc/redis/redis.conf --requirepass "$$REDIS_PASSWORD"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+      - ./infra/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    networks:
+      - data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 384M
+
+  storage:
+    <<: *defaults
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    volumes:
+      - storage-data:/data
+    networks:
+      - internal
+      - data
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+
+  storage-init:
+    image: amazon/aws-cli:latest
+    restart: 'no'
+    entrypoint: ['/bin/sh', '/init/create-buckets.sh']
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+      S3_ENDPOINT: http://storage:9000
+      S3_BUCKETS: ${S3_BUCKETS:-originals processed thumbnails}
+      S3_STREAM_BUCKET: ${S3_BUCKET_PROCESSED:-processed}
+      S3_THUMBNAIL_BUCKET: ${S3_BUCKET_THUMBNAILS:-thumbnails}
+    volumes:
+      - ./infra/storage/create-buckets.sh:/init/create-buckets.sh:ro
+    depends_on:
+      - storage
+    networks:
+      - data
+
+  frontend:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/frontend.Dockerfile
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8080/']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64M
+
+  auth-service:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/node-service.Dockerfile
+      args:
+        SERVICE: auth-service
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      AUTH_JWT_PRIVATE_KEY: ${AUTH_JWT_PRIVATE_KEY:?set AUTH_JWT_PRIVATE_KEY in .env}
+      AUTH_JWT_KEY_ID: ${AUTH_JWT_KEY_ID:-auth-key-1}
+      JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?set JWT_AUDIENCE in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  upload-service:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/node-service.Dockerfile
+      args:
+        SERVICE: upload-service
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      S3_FORCE_PATH_STYLE: 'true'
+      RABBITMQ_URL: ${RABBITMQ_URL:?set RABBITMQ_URL in .env}
+      RABBITMQ_RETRY_DELAY_MS: ${RABBITMQ_RETRY_DELAY_MS:-15000}
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?set JWT_AUDIENCE in .env}
+      UPLOAD_MAX_FILES: ${UPLOAD_MAX_FILES:-10}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-10737418240}
+      UPLOAD_TEMP_DIR: /tmp/uploads
+      UPLOAD_CHUNK_THRESHOLD_BYTES: ${UPLOAD_CHUNK_THRESHOLD_BYTES:-67108864}
+      UPLOAD_PART_SIZE_BYTES: ${UPLOAD_PART_SIZE_BYTES:-16777216}
+      UPLOAD_WORKERS_MIN: ${UPLOAD_WORKERS_MIN:-2}
+      UPLOAD_WORKERS_MAX: ${UPLOAD_WORKERS_MAX:-8}
+      UPLOAD_WORKER_IDLE_MS: ${UPLOAD_WORKER_IDLE_MS:-30000}
+      SHUTDOWN_TIMEOUT_MS: 120000
+    volumes:
+      - upload-tmp:/tmp/uploads
+    stop_grace_period: 120s
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+      - data
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  video-service:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/node-service.Dockerfile
+      args:
+        SERVICE: video-service
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      S3_FORCE_PATH_STYLE: 'true'
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?set JWT_AUDIENCE in .env}
+      VIDEO_DOWNLOAD_URL_TTL_SECONDS: ${VIDEO_DOWNLOAD_URL_TTL_SECONDS:-900}
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+      - data
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  job-service:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/node-service.Dockerfile
+      args:
+        SERVICE: job-service
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${JOB_DATABASE_POOL_MAX:-5}
+      RABBITMQ_URL: ${RABBITMQ_URL:?set RABBITMQ_URL in .env}
+      RABBITMQ_RETRY_DELAY_MS: ${RABBITMQ_RETRY_DELAY_MS:-15000}
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?set JWT_AUDIENCE in .env}
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+      - data
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  worker:
+    <<: *defaults
+    build:
+      context: .
+      dockerfile: infra/docker/node-service.Dockerfile
+      args:
+        SERVICE: worker
+        SYSTEM_PACKAGES: ffmpeg
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${WORKER_DATABASE_POOL_MAX:-3}
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: http://storage:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      S3_FORCE_PATH_STYLE: 'true'
+      RABBITMQ_URL: ${RABBITMQ_URL:?set RABBITMQ_URL in .env}
+      RABBITMQ_PREFETCH: ${RABBITMQ_PREFETCH:-1}
+      RABBITMQ_MAX_ATTEMPTS: ${RABBITMQ_MAX_ATTEMPTS:-3}
+      RABBITMQ_RETRY_DELAY_MS: ${RABBITMQ_RETRY_DELAY_MS:-15000}
+      WORKER_TEMP_DIR: /tmp/work
+      WORKER_THUMBNAIL_WIDTH: ${WORKER_THUMBNAIL_WIDTH:-640}
+      WORKER_X264_PRESET: ${WORKER_X264_PRESET:-veryfast}
+      WORKER_TRANSCODE_TIMEOUT_MS: ${WORKER_TRANSCODE_TIMEOUT_MS:-7200000}
+      WORKER_HLS_TIMEOUT_MS: ${WORKER_HLS_TIMEOUT_MS:-1800000}
+      SHUTDOWN_TIMEOUT_MS: 600000
+    volumes:
+      - worker-tmp:/tmp/work
+    stop_grace_period: 600s
+    read_only: true
+    cap_drop:
+      - ALL
+    networks:
+      - internal
+      - data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G

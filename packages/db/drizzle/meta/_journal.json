@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796018889799,
+      "tag": "0000_create_videos_jobs_renditions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796022344658,
+      "tag": "0001_create_users_refresh_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796033110179,
+      "tag": "0002_add_video_owner",
+      "breakpoints": true
+    }
+  ]
+}
