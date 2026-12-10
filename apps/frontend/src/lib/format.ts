@@ -24,6 +24,20 @@ function formatDuration(seconds: number | null): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
+function formatElapsed(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds)) {
+    return '—';
+  }
+
+  if (seconds < 60) {
+    return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`;
+  }
+
+  const minutes = Math.floor(seconds / 60);
+
+  return `${minutes} min ${Math.round(seconds % 60)} s`;
+}
+
 function formatDate(iso: string | null): string {
   if (!iso) {
     return '—';
@@ -50,4 +64,12 @@ function plural(count: number, word: string): string {
   return `${formatCount(count)} ${word}${count === 1 ? '' : 's'}`;
 }
 
-export { formatBitrate, formatBytes, formatCount, formatDate, formatDuration, plural };
+export {
+  formatBitrate,
+  formatBytes,
+  formatCount,
+  formatDate,
+  formatDuration,
+  formatElapsed,
+  plural,
+};

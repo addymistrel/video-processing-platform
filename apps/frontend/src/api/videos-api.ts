@@ -1,4 +1,4 @@
-import type { Download, JobRetry, Rendition, VideoDetails, VideoPage } from '@platform/contracts';
+import type { Download, Rendition, VideoDetails, VideoPage, VideoStats } from '@platform/contracts';
 
 import { request } from './http-client';
 
@@ -35,10 +35,16 @@ function createDownload(id: string, rendition?: Rendition): Promise<Download> {
   });
 }
 
-function retryJob(jobId: string): Promise<JobRetry> {
-  return request<JobRetry>(`/api/v1/jobs/${encodeURIComponent(jobId)}/retries`, {
-    method: 'POST',
-  });
+function getVideoStats(signal?: AbortSignal): Promise<VideoStats> {
+  return request<VideoStats>('/api/v1/video-stats', { signal });
 }
 
-export { createDownload, deleteVideo, getVideo, listVideos, recordView, renameVideo, retryJob };
+export {
+  createDownload,
+  deleteVideo,
+  getVideo,
+  getVideoStats,
+  listVideos,
+  recordView,
+  renameVideo,
+};

@@ -2,10 +2,11 @@ import type { VideoDetails } from '@platform/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 
-import { retryJob } from '../../api/videos-api';
+import { retryJob } from '../../api/jobs-api';
 import { ErrorMessage } from '../../components/feedback';
 import { ProgressBar } from '../../components/progress-bar';
 import { StatusBadge } from '../../components/status-badge';
+import { STEP_LABELS } from '../../lib/jobs';
 
 type VideoJob = VideoDetails['jobs'][number];
 
@@ -14,13 +15,6 @@ interface JobRowProps {
   readonly onRetry: (id: string) => void;
   readonly retrying: boolean;
 }
-
-const STEP_LABELS: Readonly<Record<VideoJob['type'], string>> = {
-  PROBE: 'Read metadata',
-  THUMBNAIL: 'Create thumbnail',
-  TRANSCODE: 'Transcode renditions',
-  HLS: 'Package for streaming',
-};
 
 function toneFor(job: VideoJob): 'emerald' | 'rose' | 'indigo' {
   if (job.status === 'SUCCEEDED') {
